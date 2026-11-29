@@ -12,13 +12,13 @@ import java.nio.file.StandardOpenOption
 import java.time.Duration
 import java.util.zip.ZipFile
 
-// Fetches a Skija platform native from Maven Central and extracts the needed files into the cache.
-// The jar is a temp file, discarded after extraction.
+// Fetches a platform native jar (Skija's, or FFmpeg's for SkijaVideo) from Maven Central and extracts the
+// needed files into the cache. The jar is a temp file, discarded after extraction.
 internal object NativeDownloader {
 
     private val LOG = LoggerFactory.getLogger("blackskija")
 
-    private const val MAVEN_CENTRAL = "https://repo1.maven.org/maven2"
+    const val MAVEN_CENTRAL = "https://repo1.maven.org/maven2"
 
     // Downloads skija-<classifier>-<version>.jar and extracts files into targetDir, each written
     // atomically. Throws on network/HTTP/missing-entry failure.
@@ -27,8 +27,12 @@ internal object NativeDownloader {
         val arch = NativePlatform.archOf(classifier)
         val url = "$MAVEN_CENTRAL/io/github/humbleui/skija-$classifier/$version/skija-$classifier-$version.jar"
         val resPrefix = "io/github/humbleui/skija/$os/$arch/"
+        fetchJar(url, resPrefix, files, targetDir)
+    }
 
-        val tmpJar = Files.createTempFile("skija-$classifier-", ".jar")
+    // Downloads the jar at url and extracts resPrefix + each of files into targetDir, each written atomically.
+    fun fetchJar(url: String, resPrefix: String, files: List<String>, targetDir: Path) {
+        val tmpJar = Files.createTempFile("blackskija-native-", ".jar")
         try {
             download(url, tmpJar)
             ZipFile(tmpJar.toFile()).use { zip ->
@@ -45,7 +49,7 @@ internal object NativeDownloader {
     }
 
     private fun download(url: String, target: Path) {
-        LOG.info("Downloading Skija native: {}", url)
+        LOG.info("Downloading native: {}", url)
         val client = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(15))
             .followRedirects(HttpClient.Redirect.NORMAL)

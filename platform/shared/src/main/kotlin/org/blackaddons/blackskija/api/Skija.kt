@@ -17,6 +17,7 @@ import org.blackaddons.blackskija.api.Skija.textWidth
 import org.blackaddons.blackskija.api.Skija.wrappedTextBounds
 import org.blackaddons.blackskija.api.draw.SkijaSvg
 import org.blackaddons.blackskija.backend.common.BlurSource
+import org.blackaddons.blackskija.backend.video.VideoYuv
 import org.joml.Matrix3x2fc
 import org.slf4j.LoggerFactory
 import java.awt.Color
@@ -684,6 +685,34 @@ object Skija {
             paint.shader = null
             shader.close()
             data.close()
+        }
+    }
+
+    // The Y, Cb and Cr planes must stay open until the frame is flushed.
+    internal fun videoFrame(planes: List<Image>, colorMatrix: ColorMatrix, x: Number, y: Number, w: Number, h: Number, radius: Number) {
+        val rect = RRect.makeXYWH(x.toFloat(), y.toFloat(), w.toFloat(), h.toFloat(), radius.toFloat())
+        draw {
+            val (luma, cb, cr) = planes.mapIndexed { channel, plane ->
+                val toRect = Matrix33.makeTranslate(rect.left, rect.top)
+                    .makeConcat(Matrix33.makeScale(rect.width / plane.width, rect.height / plane.height))
+                // Linear, because the half-size chroma planes are stretched over the luma's pixels.
+                plane.makeShader(FilterTileMode.CLAMP, FilterTileMode.CLAMP, SamplingMode.LINEAR, toRect)
+                    .use { shader -> shader.makeWithColorFilter(VideoYuv.channelFilters[channel]) }
+            }
+            val lumaCb = Shader.makeBlend(BlendMode.PLUS, luma, cb)
+            val yuv = Shader.makeBlend(BlendMode.PLUS, lumaCb, cr)
+            listOf(luma, cb, cr, lumaCb).forEach(Shader::close)
+            val filter = ColorFilter.makeMatrix(colorMatrix)
+            paint.reset()
+            paint.isAntiAlias = activeAntiAlias
+            paint.shader = yuv
+            paint.colorFilter = filter
+            paint.alphaf = alpha
+            it.drawRRect(rect, paint)
+            paint.shader = null
+            paint.colorFilter = null
+            filter.close()
+            yuv.close()
         }
     }
 

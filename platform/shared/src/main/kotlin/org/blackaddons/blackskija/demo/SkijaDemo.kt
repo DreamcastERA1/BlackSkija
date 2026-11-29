@@ -21,9 +21,9 @@ object SkijaDemo {
     private val BG_TOP = Color(30, 33, 43)
     private val BG_BOTTOM = Color(18, 19, 24)
     private val BORDER = Color(90, 130, 255, 200)
-    private val ACCENT = Color(90, 130, 255)
-    private val INK = Color(210, 215, 230)
-    private val MUTED = Color(120, 128, 150)
+    internal val ACCENT = Color(90, 130, 255)
+    internal val INK = Color(210, 215, 230)
+    internal val MUTED = Color(120, 128, 150)
 
     private val BLOCK_ATLAS = Identifier.withDefaultNamespace("textures/atlas/blocks.png")
     private val STONE_SPRITE = Identifier.withDefaultNamespace("block/stone")
@@ -31,11 +31,13 @@ object SkijaDemo {
     private const val BADGE_SVG = "/assets/blackskija/demo/badge.svg"
     private const val SPINNER_LOTTIE = "/assets/blackskija/demo/spinner.json"
     private const val ORBIT_GIF = "/assets/blackskija/demo/orbit.gif"
+    internal const val HERO_AV1 = "https://cdn.blackaddons.com/static/landing/hero-loop-mobile-v1-av1.mp4"
+    private const val HERO_H264 = "https://cdn.blackaddons.com/static/landing/hero-loop-mobile-v1.mp4"
 
     // Icon paths in a 24-unit box, the shape every line-icon set ships in.
     private const val ICON_CHECK = "M20 6 9 17l-5-5"
     private const val ICON_PLUS = "M5 12h14M12 5v14"
-    private const val ICON_PLAY = "M8 5v14l11-7z"
+    internal const val ICON_PLAY = "M8 5v14l11-7z"
 
     private val DEMO_ITEM by lazy { ItemStack(Items.DIAMOND_SWORD) }
 
@@ -66,7 +68,7 @@ object SkijaDemo {
 
         SkijaImages.drawMcSprite(BLOCK_ATLAS, STONE_SPRITE, px + 14, py + ph - 22, 16, 16)
         SkijaText.draw(
-            "rect · gradient · line · rotate · scissor · alpha · text · item · polygon · vector · animation · shape · layer",
+            "rect · gradient · line · rotate · scissor · alpha · text · item · polygon · vector · animation · shape · layer · video",
             px + pw / 2, py + ph - 17, MUTED, 9f, align = Skija.Align.CENTER, shadow = true,
         )
 
@@ -260,7 +262,20 @@ object SkijaDemo {
             }
             SkijaText.draw("recorded ${dots.recordings}×", x + 8, y + 6, MUTED, 7f)
         }
+
+        cell(2, 4, "video · av1") { x, y, w, h -> av1Tile.draw(x, y, w, h) }
+        cell(3, 4, "video · h264") { x, y, w, h -> h264Tile.draw(x, y, w, h) }
     }
+
+    private val av1Tile = DemoVideoTile { SkijaVideo.url(HERO_AV1) }
+    private val h264Tile = DemoVideoTile { SkijaVideo.url(HERO_H264) }
+
+    // Mouse input from SkijaDemoScreen, in the same gui-scaled coordinates the tiles drew in.
+    fun press(x: Double, y: Double): Boolean = av1Tile.press(x, y) || h264Tile.press(x, y)
+
+    fun drag(x: Double): Boolean = av1Tile.drag(x) || h264Tile.drag(x)
+
+    fun release(): Boolean = av1Tile.release() || h264Tile.release()
 
     // Built on first use and kept: the cell size is fixed for the screen's lifetime in practice, and
     // a stale size only means the fan is a little off its cell until the demo is reopened.

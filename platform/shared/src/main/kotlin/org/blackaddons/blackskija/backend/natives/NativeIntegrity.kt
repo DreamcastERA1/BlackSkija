@@ -5,18 +5,19 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.security.MessageDigest
 
-// Verifies natives against SHA-256 pins baked at build time (/blackskija/skija.sha256). Catches a
-// swapped/tampered native (a local-RCE primitive via System.load) and corruption. A missing or stale
+// Verifies natives against SHA-256 pins baked at build time (/blackskija/skija.sha256, /blackskija/ffmpeg.sha256).
+// Catches a swapped/tampered native (a local-RCE primitive via System.load) and corruption. A missing or stale
 // manifest degrades to a warning rather than bricking; files with no pin are skipped.
-internal object NativeIntegrity {
-
-    private val LOG = LoggerFactory.getLogger("blackskija")
+internal class NativeIntegrity private constructor(private val manifestPath: String, private val label: String) {
 
     // Pinned <classifier>/<file> -> sha256, plus the version the manifest was generated for.
     private class Manifest(val hashes: Map<String, String>, val version: String?)
 
     private val manifest: Manifest by lazy { load() }
     private var staleWarned = false
+
+    // Null without a usable manifest.
+    val version: String? get() = manifest.version
 
     // True if every file matches its pin. Files with no pin, or no usable manifest, pass.
     fun verify(platformDir: Path, classifier: String, files: List<String>, version: String): Boolean {
@@ -36,7 +37,7 @@ internal object NativeIntegrity {
         val m = manifest
         if (m.version != null && m.version != version) {
             if (!staleWarned) {
-                LOG.warn("Skija hash manifest is for '{}' but skija-shared is '{}'; integrity NOT verified (rebuild to refresh).", m.version, version)
+                LOG.warn("{} hash manifest is for '{}' but the runtime wants '{}'; integrity NOT verified (rebuild to refresh).", label, m.version, version)
                 staleWarned = true
             }
             return emptyMap()
@@ -45,10 +46,10 @@ internal object NativeIntegrity {
     }
 
     private fun load(): Manifest {
-        val text = NativeIntegrity::class.java.getResourceAsStream("/blackskija/skija.sha256")
+        val text = NativeIntegrity::class.java.getResourceAsStream(manifestPath)
             ?.use { it.readBytes().decodeToString() }
         if (text == null) {
-            LOG.warn("Skija hash manifest missing; native integrity NOT verified.")
+            LOG.warn("{} hash manifest missing; native integrity NOT verified.", label)
             return Manifest(emptyMap(), null)
         }
         val map = HashMap<String, String>()
@@ -75,5 +76,12 @@ internal object NativeIntegrity {
             }
         }
         return md.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    companion object {
+        private val LOG = LoggerFactory.getLogger("blackskija")
+
+        val skija = NativeIntegrity("/blackskija/skija.sha256", "Skija")
+        val ffmpeg = NativeIntegrity("/blackskija/ffmpeg.sha256", "FFmpeg")
     }
 }

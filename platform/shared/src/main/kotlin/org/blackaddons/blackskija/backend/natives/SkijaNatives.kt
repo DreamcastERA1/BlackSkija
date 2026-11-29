@@ -55,12 +55,12 @@ internal object SkijaNatives {
         val needed = NativePlatform.neededFiles(NativePlatform.osOf(classifier))
 
         val present = needed.all { val f = platformDir.resolve(it); Files.isRegularFile(f) && Files.size(f) > 0 }
-        if (present && NativeIntegrity.verify(platformDir, classifier, needed, version)) return true
+        if (present && NativeIntegrity.skija.verify(platformDir, classifier, needed, version)) return true
 
         return runCatching {
             Files.createDirectories(platformDir)
             NativeDownloader.fetch(classifier, version, needed, platformDir)
-            if (NativeIntegrity.verify(platformDir, classifier, needed, version)) {
+            if (NativeIntegrity.skija.verify(platformDir, classifier, needed, version)) {
                 true
             } else {
                 LOG.error("Downloaded Skija native for {} failed SHA-256 verification, refusing to load.", classifier)

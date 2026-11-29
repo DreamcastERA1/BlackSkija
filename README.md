@@ -23,6 +23,9 @@ so you get anti-aliased shapes, gradients, blur, drop shadows, and rich text wit
 - **Vectors and animation** — SVG path data drawn in your own color (an icon set needs no PNGs),
   whole SVG documents scaled into a box, animated GIF / WebP a frame at a time, and Lottie
   rendered by Skia itself.
+- **Video** — any format FFmpeg plays (MP4, WebM, MKV; H.264, HEVC, VP9, AV1), decoded off the render
+  thread with hardware decoding where available, from a file, bytes, a resource pack or an http(s) URL.
+  Video only, no audio.
 - **Rich text** — Skija's paragraph engine: glyph fallback, measuring, word-wrap, gradient
   fill, and shadow. Bundled JetBrains Mono default; register your own fonts by family name.
 - **Minecraft textures, resource-pack aware** — draw live MC textures, atlas sprites, and
@@ -54,7 +57,9 @@ per-version layer. Pick the artifact matching your target.
 
 The Skija native library is **not** bundled in the jar — it is downloaded at runtime and
 verified against an SHA-256 manifest generated at build time, so only the small `skija-shared`
-classes ship inside the mod.
+classes ship inside the mod. FFmpeg for `SkijaVideo` works the same way: bytedeco's official LGPL
+build (`org.bytedeco:ffmpeg`, about 20-30 MB) is fetched from Maven Central the first time a video
+opens, never at startup.
 
 ## Adding the dependency
 
@@ -139,6 +144,7 @@ API surface lives under `org.blackaddons.blackskija.api`:
 - `draw.SkijaVectors` — SVG path data (icons) and whole SVG documents
 - `draw.SkijaLottie` — Lottie animations
 - `draw.SkijaAnimation` — a frame of an animated picture, decoded on demand
+- `draw.SkijaVideo` — video playback (MP4/WebM/MKV, H.264/HEVC/VP9/AV1, ...) from a file, bytes, a resource or a URL
 - `draw.SkijaItems` — rendering `ItemStack`s into the canvas
 - `screen.SkijaScreen` — base class for a Skija-drawn Minecraft screen
 - `screen.SkijaOverlay` — enable / route the single managed overlay source
