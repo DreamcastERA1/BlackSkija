@@ -1,6 +1,7 @@
 package org.blackaddons.blackskija.backend.video
 
 import org.blackaddons.blackskija.backend.natives.FfmpegNatives
+import org.blackaddons.blackskija.backend.natives.NativePlatform
 import org.blackaddons.blackskija.backend.video.Ffmpeg.Companion.AVERROR_EAGAIN
 import org.blackaddons.blackskija.backend.video.Ffmpeg.Companion.AVERROR_EOF
 import org.blackaddons.blackskija.backend.video.Ffmpeg.Companion.AV_NOPTS_VALUE
@@ -154,10 +155,9 @@ internal class VideoDecoder(
 
     // Once a device is attached avcodec picks hardware itself and falls back to software, so failing only costs speed.
     private fun attachHardware() {
-        val os = System.getProperty("os.name").lowercase()
-        val kinds = when {
-            os.contains("win") -> listOf("d3d11va", "dxva2")
-            os.contains("mac") -> listOf("videotoolbox")
+        val kinds = when (NativePlatform.os) {
+            "windows" -> listOf("d3d11va", "dxva2")
+            "macos" -> listOf("videotoolbox")
             else -> listOf("vaapi", "vulkan")
         }
         for (kind in kinds) {

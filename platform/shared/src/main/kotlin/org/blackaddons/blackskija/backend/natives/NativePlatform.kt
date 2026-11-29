@@ -5,6 +5,9 @@ internal object NativePlatform {
 
     val current: String? by lazy { detect() }
 
+    // "windows", "linux" or "macos"; null on a platform without natives.
+    val os: String? get() = current?.let(::osOf)
+
     fun osOf(classifier: String): String = classifier.substringBefore('-')
 
     fun archOf(classifier: String): String = classifier.substringAfter('-')

@@ -1,5 +1,6 @@
 package org.blackaddons.blackskija.backend.video
 
+import org.blackaddons.blackskija.backend.natives.NativePlatform
 import java.lang.foreign.Arena
 import java.lang.foreign.FunctionDescriptor
 import java.lang.foreign.Linker
@@ -137,7 +138,7 @@ internal class Ffmpeg(libraries: List<Path>) {
         val AVERROR_EOF = -('E'.code or ('O'.code shl 8) or ('F'.code shl 16) or (' '.code shl 24))
 
         // AVERROR(EAGAIN) is the negated errno, and Darwin numbers EAGAIN differently.
-        val AVERROR_EAGAIN = if (System.getProperty("os.name").lowercase().contains("mac")) -35 else -11
+        val AVERROR_EAGAIN = if (NativePlatform.os == "macos") -35 else -11
 
         // AVFrame
         const val FRAME_LINESIZE = 64L
