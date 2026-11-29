@@ -16,6 +16,10 @@ import java.lang.ref.Cleaner
 import java.net.URI
 import java.nio.file.Path
 import kotlin.math.ceil
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 /**
  * A video drawn like an image: any container and codec FFmpeg decodes (MP4, WebM, MKV; H.264, HEVC, VP9, AV1, ...).
@@ -43,25 +47,25 @@ class SkijaVideo private constructor(private val source: VideoSource, private va
     private var gen = 0
 
     // On the frames' timeline, which keeps growing across loops.
-    private var clock = 0.0
-    private var lastTick = 0L
+    private var clock = Duration.ZERO
+    private var lastTick: TimeSource.Monotonic.ValueTimeMark? = null
 
     // After opening or seeking, the clock waits for the first frame, which shows at once and sets it.
     private var waiting = true
-    private var waitingPos = 0.0
+    private var waitingPos = Duration.ZERO
 
     private var planes: List<Image> = emptyList()
     private lateinit var colorMatrix: ColorMatrix
-    private var shownT = 0.0
-    private var shownPos = 0.0
-    private var frameMs = 1000.0 / 30
+    private var shownT = Duration.ZERO
+    private var shownPos = Duration.ZERO
+    private var frameDuration = 1.seconds / 30
 
     /** Size of the video in pixels; 0 until the first frame is decoded. */
     val width: Int get() = state.width
     val height: Int get() = state.height
 
-    /** Length in milliseconds, or -1 while unknown (not opened yet, or a live stream). */
-    val durationMs: Long get() = state.durationMs
+    /** Null while unknown: not opened yet, or a live stream. */
+    val duration: Duration? get() = state.duration
 
     var looping: Boolean
         get() = state.looping
@@ -79,15 +83,11 @@ class SkijaVideo private constructor(private val source: VideoSource, private va
     /** Why the video can't play, or null. */
     val error: Throwable? get() = state.error
 
-    val positionMs: Long
-        get() {
-            val pos = if (waiting) waitingPos else shownPos + (clock - shownT)
-            val duration = durationMs
-            return (if (duration > 0) pos.coerceIn(0.0, duration.toDouble()) else pos.coerceAtLeast(0.0)).toLong()
-        }
+    val position: Duration
+        get() = clamp(if (waiting) waitingPos else shownPos + (clock - shownT))
 
     fun play() {
-        if (isEnded) seek(0)
+        if (isEnded) seek(Duration.ZERO)
         isPlaying = true
     }
 
@@ -95,18 +95,20 @@ class SkijaVideo private constructor(private val source: VideoSource, private va
         isPlaying = false
     }
 
-    /** The current frame stays up until the one at [ms] is decoded. */
-    fun seek(ms: Long) {
+    /** The current frame stays up until the one at [position] is decoded. */
+    fun seek(position: Duration) {
         RenderThread.require("a video was seeked")
         if (closed) return
-        val duration = durationMs
-        val target = if (duration > 0) ms.coerceIn(0, duration) else ms.coerceAtLeast(0)
+        val target = clamp(position)
         state.seek.set(VideoState.Seek(++gen, target))
         waiting = true
-        waitingPos = target.toDouble()
-        clock = waitingPos
+        waitingPos = target
+        clock = target
         isEnded = false
     }
+
+    private fun clamp(position: Duration): Duration =
+        position.coerceIn(Duration.ZERO, duration ?: Duration.INFINITE)
 
     /**
      * Starts decoding on first use and moves to the frame due now. [draw] calls it; call it yourself to learn
@@ -136,11 +138,11 @@ class SkijaVideo private constructor(private val source: VideoSource, private va
             }
             show(next)
         }
-        if (!isEnded && !waiting && state.endedGen == gen && state.ready.isEmpty() && clock >= shownT + frameMs) {
+        if (!isEnded && !waiting && state.endedGen == gen && state.ready.isEmpty() && clock >= shownT + frameDuration) {
             isEnded = true
             isPlaying = false
         }
-        state.clockMs = clock
+        state.clock = clock
     }
 
     /** Draws the frame due now, stretched to the box, and has the decoder scale frames down to that size. */
@@ -156,11 +158,11 @@ class SkijaVideo private constructor(private val source: VideoSource, private va
     }
 
     private fun tick() {
-        val now = System.nanoTime()
-        val dt = (now - lastTick) / 1_000_000.0
+        val now = TimeSource.Monotonic.markNow()
+        val dt = lastTick?.let { now - it }
         lastTick = now
         // A longer gap means nobody drew the video, which doesn't count as playing.
-        if (isPlaying && !waiting && dt <= MAX_TICK_MS) clock += dt
+        if (isPlaying && !waiting && dt != null && dt <= MAX_TICK) clock += dt
     }
 
     // The images share the bitmaps' pixels, so closing the bitmaps only drops our handles.
@@ -169,7 +171,7 @@ class SkijaVideo private constructor(private val source: VideoSource, private va
         planes = frame.planes.map(Image::makeRasterFromBitmap)
         frame.close()
         colorMatrix = frame.colorMatrix
-        if (frame.t > shownT) frameMs = (frame.t - shownT).coerceIn(1.0, 1000.0)
+        if (frame.t > shownT) frameDuration = (frame.t - shownT).coerceIn(1.milliseconds, 1.seconds)
         shownT = frame.t
         shownPos = frame.pos
     }
@@ -184,7 +186,7 @@ class SkijaVideo private constructor(private val source: VideoSource, private va
     }
 
     companion object {
-        private const val MAX_TICK_MS = 250.0
+        private val MAX_TICK = 250.milliseconds
         private val CLEANER = Cleaner.create()
 
         fun file(path: Path, hardware: Boolean = true): SkijaVideo =

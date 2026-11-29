@@ -45,10 +45,10 @@ internal class DemoVideoTile(private val controlSize: Float = 10f, open: () -> S
         bar.set(playButton.x + controlSize * 2.2f, rowY + (controlSize - barH) / 2, w - (pad + controlSize * 2.2f) * 2, barH)
         SkijaVectors.icon(if (video.isPlaying) ICON_PAUSE else ICON_PLAY, playButton.x, playButton.y, controlSize, INK, thickness = 0)
         SkijaVectors.icon(ICON_LOOP, loopButton.x, loopButton.y, controlSize, if (video.looping) ACCENT else MUTED)
-        val duration = video.durationMs
+        val duration = video.duration
         val progress = when {
             scrub >= 0 -> scrub
-            duration > 0 -> (video.positionMs.toFloat() / duration).coerceIn(0f, 1f)
+            duration != null -> (video.position / duration).toFloat().coerceIn(0f, 1f)
             else -> 0f
         }
         Skija.rect(bar.x, bar.y, bar.w, bar.h, Color(255, 255, 255, 30), barH / 2)
@@ -77,8 +77,7 @@ internal class DemoVideoTile(private val controlSize: Float = 10f, open: () -> S
 
     fun release(): Boolean {
         if (scrub < 0) return false
-        val duration = video.durationMs
-        if (duration > 0) video.seek((scrub * duration).toLong())
+        video.duration?.let { video.seek(it * scrub.toDouble()) }
         scrub = -1f
         return true
     }

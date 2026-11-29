@@ -17,7 +17,13 @@ import java.lang.foreign.MemorySegment.NULL
 import java.lang.foreign.ValueLayout.ADDRESS
 import java.lang.invoke.MethodHandle
 import java.util.concurrent.TimeUnit
-import kotlin.math.max
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.microseconds
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.DurationUnit
+import kotlin.time.TimeSource
+import kotlin.time.toJavaDuration
 
 internal class VideoDecoder(
     private val source: VideoSource,
@@ -40,16 +46,16 @@ internal class VideoDecoder(
     private var swFrame: MemorySegment = NULL
 
     private var streamIndex = -1
-    private var msPerTick = 0.0
+    private var secondsPerTick = 0.0
     private var startTime = 0L
 
     private var gen = 0
-    private var loopBase = 0.0
-    private var lastPos = -1.0
+    private var loopBase = Duration.ZERO
+    private var lastPos: Duration? = null
     private var decodedThisPass = 0
-    private var frameMs = 1000.0 / 30
-    private var discardBelow = Double.NEGATIVE_INFINITY
-    private var deliveredAt = 0L
+    private var frameDuration = 1.seconds / 30
+    private var discardBelow: Duration? = null
+    private var deliveredAt: TimeSource.Monotonic.ValueTimeMark? = null
     private var corruptInARow = 0
 
     override fun run() {
@@ -81,12 +87,12 @@ internal class VideoDecoder(
         val options = arena.allocate(ADDRESS)
         // "none" matches no protocol, so in-memory bytes can't open anything else.
         dictSet(options, "protocol_whitelist", (source as? VideoSource.Url)?.protocols ?: "none")
-        dictSet(options, "rw_timeout", (READ_TIMEOUT_MS * 1000).toString())
+        dictSet(options, "rw_timeout", READ_TIMEOUT.inWholeMicroseconds.toString())
         if (url.startsWith("http")) {
             dictSet(options, "reconnect", "1")
             dictSet(options, "reconnect_streamed", "1")
             dictSet(options, "reconnect_on_network_error", "1")
-            dictSet(options, "reconnect_delay_max", "5")
+            dictSet(options, "reconnect_delay_max", RECONNECT_DELAY_MAX.inWholeSeconds.toString())
         }
         val fmtRef = arena.allocateFrom(ADDRESS, created)
         val opened = ff.avformat_open_input.invoke(fmtRef, arena.allocateFrom(url), NULL, options) as Int
@@ -100,9 +106,9 @@ internal class VideoDecoder(
         streamIndex = ff.av_find_best_stream.invoke(fmt, Ffmpeg.AVMEDIA_TYPE_VIDEO, -1, -1, codecRef, 0) as Int
         if (streamIndex < 0) throw IOException("no playable video stream in ${source.name}: ${ff.error(streamIndex)}")
         val stream = fmt.ptr(Ffmpeg.FORMAT_STREAMS).ptr(streamIndex * 8L)
-        msPerTick = 1000.0 * stream.int(Ffmpeg.STREAM_TIME_BASE) / stream.int(Ffmpeg.STREAM_TIME_BASE + 4)
+        secondsPerTick = stream.int(Ffmpeg.STREAM_TIME_BASE).toDouble() / stream.int(Ffmpeg.STREAM_TIME_BASE + 4)
         startTime = stream.long(Ffmpeg.STREAM_START_TIME).takeIf { it != AV_NOPTS_VALUE } ?: 0L
-        state.durationMs = durationMs(stream)
+        state.duration = duration(stream)
 
         val codec = codecRef.get(ADDRESS, 0)
         ctx = ff.avcodec_alloc_context3.invoke(codec) as MemorySegment
@@ -133,15 +139,18 @@ internal class VideoDecoder(
         debugField.at(-8).setPtr(0, state.interruptFlag)
     }
 
-    private fun durationMs(stream: MemorySegment): Long {
+    private fun duration(stream: MemorySegment): Duration? {
         val streamDuration = stream.long(Ffmpeg.STREAM_DURATION)
         val formatDuration = fmt.long(Ffmpeg.FORMAT_DURATION)
         return when {
-            streamDuration != AV_NOPTS_VALUE && streamDuration > 0 -> (streamDuration * msPerTick).toLong()
-            formatDuration != AV_NOPTS_VALUE && formatDuration > 0 -> formatDuration / 1000
-            else -> -1L
+            streamDuration != AV_NOPTS_VALUE && streamDuration > 0 -> ticks(streamDuration)
+            formatDuration != AV_NOPTS_VALUE && formatDuration > 0 -> formatDuration.microseconds
+            else -> null
         }
     }
+
+    // Through Double seconds, because a time base tick is rarely a whole number of nanoseconds.
+    private fun ticks(count: Long): Duration = (count * secondsPerTick).seconds
 
     // Once a device is attached avcodec picks hardware itself and falls back to software, so failing only costs speed.
     private fun attachHardware() {
@@ -170,9 +179,9 @@ internal class VideoDecoder(
         val seek = state.seek.get()
         if (seek.gen != gen) {
             gen = seek.gen
-            loopBase = 0.0
-            restart(seek.targetMs.toDouble())
-            discardBelow = seek.targetMs - frameMs / 2
+            loopBase = Duration.ZERO
+            restart(seek.target)
+            discardBelow = seek.target - frameDuration / 2
             return
         }
         val read = ff.av_read_frame.invoke(fmt, packet) as Int
@@ -220,22 +229,22 @@ internal class VideoDecoder(
         if (!drain()) return
         // A pass that decoded nothing (an empty or unseekable stream) would loop forever.
         if (state.looping && decodedThisPass > 0) {
-            loopBase += lastPos + frameMs
-            restart(0.0)
-            discardBelow = Double.NEGATIVE_INFINITY
+            loopBase += (lastPos ?: Duration.ZERO) + frameDuration
+            restart(Duration.ZERO)
+            discardBelow = null
             return
         }
         state.endedGen = gen
-        while (!state.closed && state.seek.get().gen == gen) Thread.sleep(WAIT_MS)
+        while (!state.closed && state.seek.get().gen == gen) Thread.sleep(WAIT.toJavaDuration())
     }
 
-    private fun restart(targetMs: Double) {
-        val ts = startTime + (targetMs / msPerTick).toLong()
+    private fun restart(target: Duration) {
+        val ts = startTime + (target.toDouble(DurationUnit.SECONDS) / secondsPerTick).toLong()
         val sought = ff.av_seek_frame.invoke(fmt, streamIndex, ts, Ffmpeg.AVSEEK_FLAG_BACKWARD) as Int
         // Live streams can't seek and just carry on.
         if (sought < 0) LOG.debug("Video {}: seek failed: {}", source.name, ff.error(sought))
         ff.avcodec_flush_buffers.invoke(ctx)
-        lastPos = -1.0
+        lastPos = null
         decodedThisPass = 0
     }
 
@@ -243,16 +252,17 @@ internal class VideoDecoder(
     private fun emit(frame: MemorySegment): Boolean {
         var pts = frame.long(Ffmpeg.FRAME_PTS)
         if (pts == AV_NOPTS_VALUE) pts = frame.long(Ffmpeg.FRAME_PKT_DTS)
-        val pos = if (pts == AV_NOPTS_VALUE) max(lastPos + frameMs, 0.0) else (pts - startTime) * msPerTick
+        val previous = lastPos
+        val pos = if (pts != AV_NOPTS_VALUE) ticks(pts - startTime) else previous?.plus(frameDuration) ?: Duration.ZERO
         decodedThisPass++
-        if (lastPos >= 0 && pos > lastPos) frameMs = (pos - lastPos).coerceIn(1.0, 1000.0)
-        lastPos = max(lastPos, pos)
-        if (pos < discardBelow) return true
-        discardBelow = Double.NEGATIVE_INFINITY
+        if (previous != null && pos > previous) frameDuration = (pos - previous).coerceIn(1.milliseconds, 1.seconds)
+        lastPos = if (previous == null) pos else maxOf(previous, pos)
+        if (discardBelow?.let { pos < it } == true) return true
+        discardBelow = null
 
         val t = loopBase + pos
-        // Late frames skip conversion, but one per LATE_GRACE_MS still goes through so slow decoding shows motion.
-        if (t + frameMs < state.clockMs && System.currentTimeMillis() - deliveredAt < LATE_GRACE_MS) return true
+        // Late frames skip conversion, but one per LATE_GRACE still goes through so slow decoding shows motion.
+        if (t + frameDuration < state.clock && deliveredAt?.let { it.elapsedNow() < LATE_GRACE } == true) return true
 
         val downloaded = isHardwareFrame(frame)
         if (downloaded) check(ff.av_hwframe_transfer_data.invoke(swFrame, frame, 0) as Int, "download a hardware frame")
@@ -265,13 +275,13 @@ internal class VideoDecoder(
             if (downloaded) ff.av_frame_unref.invoke(swFrame)
         }
         val decoded = VideoFrame(planes, converter.colorMatrix, t, pos, gen)
-        while (!state.ready.offer(decoded, WAIT_MS, TimeUnit.MILLISECONDS)) {
+        while (!state.ready.offer(decoded, WAIT.inWholeMilliseconds, TimeUnit.MILLISECONDS)) {
             if (state.closed || state.seek.get().gen != gen) {
                 decoded.close()
                 return false
             }
         }
-        deliveredAt = System.currentTimeMillis()
+        deliveredAt = TimeSource.Monotonic.markNow()
         return true
     }
 
@@ -308,10 +318,11 @@ internal class VideoDecoder(
 
     private companion object {
         val LOG = LoggerFactory.getLogger("blackskija")
-        const val WAIT_MS = 20L
+        val WAIT = 20.milliseconds
         // Without it, a server that stops sending would freeze the video for good.
-        const val READ_TIMEOUT_MS = 15_000L
-        const val LATE_GRACE_MS = 200L
+        val READ_TIMEOUT = 15.seconds
+        val RECONNECT_DELAY_MAX = 5.seconds
+        val LATE_GRACE = 200.milliseconds
         const val MAX_CORRUPT_IN_A_ROW = 100
     }
 }

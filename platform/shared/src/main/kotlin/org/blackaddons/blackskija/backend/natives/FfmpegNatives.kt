@@ -4,6 +4,8 @@ import org.blackaddons.blackskija.backend.video.Ffmpeg
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 /*
  * Provisions FFmpeg for SkijaVideo on first use, never at startup: bytedeco's official build from Maven Central,
@@ -14,22 +16,22 @@ internal object FfmpegNatives {
 
     private val LOG = LoggerFactory.getLogger("blackskija")
 
-    private const val RETRY_AFTER_MS = 30_000L
+    private val RETRY_AFTER = 30.seconds
 
     private var loaded: Ffmpeg? = null
-    private var failedAt = 0L
+    private var failedAt: TimeSource.Monotonic.ValueTimeMark? = null
 
     // Blocks while downloading, so call it from a video's worker thread. Null if FFmpeg can't be provided.
     @Synchronized
     fun load(): Ffmpeg? {
         loaded?.let { return it }
         // A failure (offline, say) is retried by a later video, but not by every video opened in the meantime.
-        if (failedAt != 0L && System.currentTimeMillis() - failedAt < RETRY_AFTER_MS) return null
+        if (failedAt?.let { it.elapsedNow() < RETRY_AFTER } == true) return null
         val ffmpeg = runCatching { provision()?.let { Ffmpeg(it) } }
             .onFailure { LOG.error("FFmpeg could not be loaded; SkijaVideo disabled", it) }
             .getOrNull()
         loaded = ffmpeg
-        failedAt = if (ffmpeg == null) System.currentTimeMillis() else 0L
+        failedAt = if (ffmpeg == null) TimeSource.Monotonic.markNow() else null
         return ffmpeg
     }
 

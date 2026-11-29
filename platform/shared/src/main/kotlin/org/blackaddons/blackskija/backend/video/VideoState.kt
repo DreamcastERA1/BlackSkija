@@ -7,6 +7,7 @@ import java.lang.foreign.MemorySegment
 import java.lang.foreign.ValueLayout.JAVA_BYTE
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.time.Duration
 
 internal sealed interface VideoSource {
     val name: String
@@ -20,7 +21,7 @@ internal sealed interface VideoSource {
 }
 
 // t is on the playback timeline, which keeps growing across loops; pos is the position within the video.
-internal class VideoFrame(val planes: List<Bitmap>, val colorMatrix: ColorMatrix, val t: Double, val pos: Double, val gen: Int) {
+internal class VideoFrame(val planes: List<Bitmap>, val colorMatrix: ColorMatrix, val t: Duration, val pos: Duration, val gen: Int) {
     fun close() = planes.forEach(Bitmap::close)
 }
 
@@ -36,7 +37,7 @@ internal class VideoState {
         }
     @Volatile var looping = true
     @Volatile var error: Throwable? = null
-    @Volatile var durationMs = -1L
+    @Volatile var duration: Duration? = null
     @Volatile var width = 0
     @Volatile var height = 0
 
@@ -44,12 +45,12 @@ internal class VideoState {
     @Volatile var targetWidth = 0
     @Volatile var targetHeight = 0
 
-    @Volatile var clockMs = 0.0
+    @Volatile var clock = Duration.ZERO
     @Volatile var endedGen = -1
 
-    class Seek(val gen: Int, val targetMs: Long)
+    class Seek(val gen: Int, val target: Duration)
 
-    val seek = AtomicReference(Seek(0, 0L))
+    val seek = AtomicReference(Seek(0, Duration.ZERO))
     val ready = ArrayBlockingQueue<VideoFrame>(3)
 
     fun discardQueued() {
