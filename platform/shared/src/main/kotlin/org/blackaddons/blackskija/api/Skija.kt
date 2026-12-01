@@ -73,6 +73,10 @@ object Skija {
     /** True while a [layer]'s content is being captured rather than queued into the frame. */
     internal val isCapturing: Boolean get() = capturing > 0
 
+    private var recordingLayers = 0
+
+    internal val isRecordingLayer: Boolean get() = recordingLayers > 0
+
     // Layers recorded this frame, so a frame dropped before its flush can mark them stale again.
     private val recordedThisFrame = ArrayList<SkijaLayer>()
 
@@ -114,6 +118,7 @@ object Skija {
 
     internal fun discard() {
         batch.clear()
+        FrameSignature.reset()
         SkijaProfiler.discard()
         // A layer recorded on a frame that was dropped before its flush never made its picture, and
         // its ops may hold shapes freed at the end of this frame: record it again next time.
@@ -172,8 +177,10 @@ object Skija {
         saveDepth = 0
     }
 
-    private fun draw(op: (Canvas) -> Unit) {
+    // [args] must hold every value the op reads, or a change to one is missed and a stale frame reused.
+    private fun draw(vararg args: Any?, op: (Canvas) -> Unit) {
         RenderThread.require("a draw was queued")
+        if (capturing == 0) FrameSignature.sign(op.javaClass, args)
         target.add(op)
     }
 
@@ -186,6 +193,7 @@ object Skija {
             "BlackSkija: items and entities cannot be drawn into a SkijaLayer - they borrow Minecraft " +
                 "textures for one frame, and the layer would replay them after they are freed"
         }
+        FrameSignature.markVolatile()
         target.add(op)
     }
 
@@ -203,17 +211,18 @@ object Skija {
         alpha = if (alphaStack.isNotEmpty()) alphaStack.removeLast() else 1f
     }
 
-    fun translate(x: Float, y: Float) = draw { it.translate(x, y) }
+    fun translate(x: Float, y: Float) = draw(x, y) { it.translate(x, y) }
     fun translate(x: Number, y: Number) = translate(x.toFloat(), y.toFloat())
-    fun scale(x: Float, y: Float) = draw { it.scale(x, y) }
+    fun scale(x: Float, y: Float) = draw(x, y) { it.scale(x, y) }
     fun scale(x: Number, y: Number) = scale(x.toFloat(), y.toFloat())
     fun scale(n: Number) = scale(n.toFloat(), n.toFloat())
-    fun rotate(radians: Number) = draw { it.rotate(Math.toDegrees(radians.toDouble()).toFloat()) }
-    fun transform(matrix: Matrix3x2fc) = draw { it.concat(matrix.toMatrix33()) }
+    fun rotate(radians: Number) = draw(radians) { it.rotate(Math.toDegrees(radians.toDouble()).toFloat()) }
+    fun transform(matrix: Matrix3x2fc) =
+        draw(matrix.m00(), matrix.m01(), matrix.m10(), matrix.m11(), matrix.m20(), matrix.m21()) { it.concat(matrix.toMatrix33()) }
 
-    fun globalAlpha(amount: Number) = draw { alpha = amount.toFloat().coerceIn(0f, 1f) }
+    fun globalAlpha(amount: Number) = draw(amount) { alpha = amount.toFloat().coerceIn(0f, 1f) }
 
-    fun pushAntiAlias(enabled: Boolean) = draw {
+    fun pushAntiAlias(enabled: Boolean) = draw(enabled) {
         antiAliasStack.addLast(activeAntiAlias)
         activeAntiAlias = enabled
     }
@@ -222,7 +231,7 @@ object Skija {
         activeAntiAlias = if (antiAliasStack.isNotEmpty()) antiAliasStack.removeLast() else antiAlias
     }
 
-    fun pushScissor(x: Number, y: Number, w: Number, h: Number) = draw {
+    fun pushScissor(x: Number, y: Number, w: Number, h: Number) = draw(x, y, w, h) {
         it.save()
         saveDepth++
         it.clipRect(Rect.makeXYWH(x.toFloat(), y.toFloat(), w.toFloat(), h.toFloat()))
@@ -235,14 +244,14 @@ object Skija {
         }
     }
 
-    fun rect(x: Float, y: Float, w: Float, h: Float, color: Color) = draw {
+    fun rect(x: Float, y: Float, w: Float, h: Float, color: Color) = draw(x, y, w, h, color) {
         it.drawRect(Rect.makeXYWH(x, y, w, h), fill(color))
     }
 
     fun rect(x: Number, y: Number, w: Number, h: Number, color: Color) =
         rect(x.toFloat(), y.toFloat(), w.toFloat(), h.toFloat(), color)
 
-    fun rect(x: Float, y: Float, w: Float, h: Float, color: Color, radius: Float) = draw {
+    fun rect(x: Float, y: Float, w: Float, h: Float, color: Color, radius: Float) = draw(x, y, w, h, color, radius) {
         it.drawRRect(RRect.makeXYWH(x, y, w, h, radius), fill(color))
     }
 
@@ -254,7 +263,7 @@ object Skija {
     fun rects(rects: List<BatchRect>, color: Color, radius: Number = 0f) {
         if (rects.isEmpty()) return
         val cornerRadius = radius.toFloat()
-        draw { canvas ->
+        draw(rects, color, cornerRadius) { canvas ->
             val fill = fill(color)
             for (rect in rects) {
                 val bounds = Rect.makeXYWH(rect.x, rect.y, rect.width, rect.height)
@@ -264,7 +273,9 @@ object Skija {
         }
     }
 
-    fun hollowRect(x: Float, y: Float, w: Float, h: Float, thickness: Float, color: Color, radius: Float) = draw {
+    fun hollowRect(
+        x: Float, y: Float, w: Float, h: Float, thickness: Float, color: Color, radius: Float,
+    ) = draw(x, y, w, h, thickness, color, radius) {
         it.drawRRect(RRect.makeXYWH(x, y, w, h, radius), stroke(color, thickness))
     }
 
@@ -274,7 +285,7 @@ object Skija {
     /** Filled rect rounded on only the top corners ([roundTop]) or only the bottom. */
     fun drawHalfRoundedRect(
         x: Number, y: Number, w: Number, h: Number, color: Color, radius: Number, roundTop: Boolean,
-    ) = draw {
+    ) = draw(x, y, w, h, color, radius, roundTop) {
         val r = radius.toFloat()
         val radii = if (roundTop) floatArrayOf(r, r, 0f, 0f) else floatArrayOf(0f, 0f, r, r) // tl, tr, br, bl
         it.drawRRect(RRect.makeComplexXYWH(x.toFloat(), y.toFloat(), w.toFloat(), h.toFloat(), radii), fill(color))
@@ -313,7 +324,7 @@ object Skija {
     fun dropShadow(
         x: Number, y: Number, w: Number, h: Number,
         blur: Number, spread: Number, radius: Number, color: Color = Color(0, 0, 0, 128),
-    ) = draw {
+    ) = draw(x, y, w, h, blur, spread, radius, color) {
         val s = spread.toFloat()
         val rect = RRect.makeXYWH(x.toFloat() - s, y.toFloat() - s, w.toFloat() + 2 * s, h.toFloat() + 2 * s, radius.toFloat())
         val sigma = blur.toFloat() / 2f
@@ -330,14 +341,14 @@ object Skija {
         return blurMaskCache.getOrPut(sigma) { MaskFilter.makeBlur(FilterBlurMode.NORMAL, sigma) }
     }
 
-    fun line(x1: Float, y1: Float, x2: Float, y2: Float, thickness: Float, color: Color) = draw {
+    fun line(x1: Float, y1: Float, x2: Float, y2: Float, thickness: Float, color: Color) = draw(x1, y1, x2, y2, thickness, color) {
         it.drawLine(x1, y1, x2, y2, stroke(color, thickness).setStrokeCap(PaintStrokeCap.ROUND))
     }
 
     fun line(x1: Number, y1: Number, x2: Number, y2: Number, thickness: Number, color: Color) =
         line(x1.toFloat(), y1.toFloat(), x2.toFloat(), y2.toFloat(), thickness.toFloat(), color)
 
-    fun circle(x: Float, y: Float, radius: Float, color: Color) = draw {
+    fun circle(x: Float, y: Float, radius: Float, color: Color) = draw(x, y, radius, color) {
         it.drawCircle(x, y, radius, fill(color))
     }
 
@@ -357,7 +368,7 @@ object Skija {
      */
     fun polygon(points: FloatArray, color: Color, corner: Number = 0) {
         requirePolygon(points)
-        draw {
+        draw(points, color, corner) {
             val path = polygonPath(points, corner.toFloat())
             val paint = fill(color)
             it.drawPath(path, paint)
@@ -368,7 +379,7 @@ object Skija {
     /** Outline of [polygon], [thickness] pixels wide. */
     fun hollowPolygon(points: FloatArray, thickness: Number, color: Color, corner: Number = 0) {
         requirePolygon(points)
-        draw {
+        draw(points, thickness, color, corner) {
             val paint = stroke(color, thickness.toFloat())
             paint.strokeJoin = PaintStrokeJoin.ROUND
             val path = polygonPath(points, corner.toFloat())
@@ -399,7 +410,7 @@ object Skija {
     /** Fills every closed contour and rectangle of [shape] in the current transform. */
     fun fillShape(shape: SkijaShape, color: Color) {
         requireAlive(shape)
-        draw { it.drawPath(shape.native, fill(color)) }
+        draw(shape, color) { it.drawPath(shape.native, fill(color)) }
     }
 
     /**
@@ -410,7 +421,7 @@ object Skija {
     fun strokeShape(shape: SkijaShape, thickness: Number, color: Color) {
         requireAlive(shape)
         val w = thickness.toFloat().coerceAtLeast(0f)
-        draw {
+        draw(shape, w, color) {
             val paint = stroke(color, w)
             paint.strokeCap = PaintStrokeCap.ROUND
             paint.strokeJoin = PaintStrokeJoin.ROUND
@@ -460,7 +471,8 @@ object Skija {
             layer.recordings++
             recordedThisFrame += layer
         }
-        draw { replayLayer(it, layer) }
+        // A new recording bumps the count, which is all that can change what the layer shows.
+        draw(layer, layer.recordings) { replayLayer(it, layer) }
     }
 
     private fun replayLayer(canvas: Canvas, layer: SkijaLayer) {
@@ -491,6 +503,7 @@ object Skija {
         alpha = 1f
         alphaStack.clear()
         saveDepth = 0
+        recordingLayers++
         try {
             PictureRecorder().use { recorder ->
                 val canvas = recorder.beginRecording(layer.bounds)
@@ -506,6 +519,7 @@ object Skija {
                 layer.picture = recorder.finishRecordingAsPicture()
             }
         } finally {
+            recordingLayers--
             alpha = outerAlpha
             alphaStack.clear()
             alphaStack.addAll(outerAlphaStack)
@@ -526,7 +540,7 @@ object Skija {
     fun path(
         path: Path, x: Number, y: Number, size: Number, color: Color,
         viewBox: Number = 24, thickness: Number = 0,
-    ) = draw {
+    ) = draw(path, x, y, size, color, viewBox, thickness) {
         val scale = size.toFloat() / viewBox.toFloat()
         val stroke = thickness.toFloat()
         val paint = if (stroke > 0f) stroke(color, stroke).apply {
@@ -549,7 +563,7 @@ object Skija {
      * is asked for. Only a document with no `viewBox` at all is left to lay itself out against the
      * box. Load it with [org.blackaddons.blackskija.api.draw.SkijaVectors].
      */
-    fun svg(svg: SkijaSvg, x: Number, y: Number, w: Number, h: Number) = draw {
+    fun svg(svg: SkijaSvg, x: Number, y: Number, w: Number, h: Number) = draw(svg, x, y, w, h) {
         val fx = x.toFloat(); val fy = y.toFloat(); val fw = w.toFloat(); val fh = h.toFloat()
         // The document paints itself, so the global alpha can only be applied to the result.
         val layer = if (alpha < 1f) it.saveLayerAlpha(Rect.makeXYWH(fx, fy, fw, fh), (alpha * 255).roundToInt()) else it.save()
@@ -576,7 +590,7 @@ object Skija {
      * time would show the last seek for both. Load it with
      * [org.blackaddons.blackskija.api.draw.SkijaLottie].
      */
-    fun lottie(animation: Animation, elapsedMs: Long, x: Number, y: Number, w: Number, h: Number) = draw {
+    fun lottie(animation: Animation, elapsedMs: Long, x: Number, y: Number, w: Number, h: Number) = draw(animation, elapsedMs, x, y, w, h) {
         val fx = x.toFloat(); val fy = y.toFloat(); val fw = w.toFloat(); val fh = h.toFloat()
         // Guarded in milliseconds rather than seconds: an animation shorter than a millisecond
         // rounds its loop length to zero, and the modulo below is a division.
@@ -673,7 +687,7 @@ object Skija {
         val rect = RRect.makeXYWH(x.toFloat(), y.toFloat(), w.toFloat(), h.toFloat(), radius.toFloat())
         // Copied now: the caller may reuse its arrays before the frame replays.
         val values = uniforms.mapValues { it.value.copyOf() }
-        draw {
+        draw(x, y, w, h, radius, sksl, values) {
             val effect = runtimeEffect(sksl) ?: return@draw
             val data = Data.makeFromBytes(packUniforms(effect, values))
             val shader = effect.makeShader(data, arrayOf<Shader>())
@@ -691,6 +705,8 @@ object Skija {
     // The Y, Cb and Cr planes must stay open until the frame is flushed.
     internal fun videoFrame(planes: List<Image>, colorMatrix: ColorMatrix, x: Number, y: Number, w: Number, h: Number, radius: Number) {
         val rect = RRect.makeXYWH(x.toFloat(), y.toFloat(), w.toFloat(), h.toFloat(), radius.toFloat())
+        // The decoder fills the planes on its own schedule, so a video never matches the last frame.
+        FrameSignature.markVolatile()
         draw {
             val (luma, cb, cr) = planes.mapIndexed { channel, plane ->
                 val toRect = Matrix33.makeTranslate(rect.left, rect.top)
@@ -739,7 +755,7 @@ object Skija {
     fun gradientRect(
         x: Number, y: Number, w: Number, h: Number,
         colors: List<Color>, gradient: Gradient, radius: Number, stops: FloatArray? = null,
-    ) = draw {
+    ) = draw(x, y, w, h, colors, gradient, radius, stops) {
         val fx = x.toFloat(); val fy = y.toFloat(); val fw = w.toFloat(); val fh = h.toFloat()
         val shader = linearShader(fx, fy, fw, fh, gradient, colors, stops)
         paint.reset()
@@ -772,14 +788,14 @@ object Skija {
     fun image(
         image: Image, x: Number, y: Number, w: Number, h: Number,
         radius: Number = 0, tint: Color? = null,
-    ) = draw {
+    ) = draw(image, x, y, w, h, radius, tint) {
         drawImage(it, image, null, x.toFloat(), y.toFloat(), w.toFloat(), h.toFloat(), radius.toFloat(), tint)
     }
 
     fun image(
         image: Image, srcX: Number, srcY: Number, srcW: Number, srcH: Number,
         x: Number, y: Number, w: Number, h: Number, radius: Number = 0, tint: Color? = null,
-    ) = draw {
+    ) = draw(image, srcX, srcY, srcW, srcH, x, y, w, h, radius, tint) {
         val src = Rect.makeXYWH(srcX.toFloat(), srcY.toFloat(), srcW.toFloat(), srcH.toFloat())
         drawImage(it, image, src, x.toFloat(), y.toFloat(), w.toFloat(), h.toFloat(), radius.toFloat(), tint)
     }
@@ -852,12 +868,16 @@ object Skija {
 
     enum class Align { LEFT, CENTER, RIGHT }
 
-    fun text(text: String, x: Number, y: Number, size: Number, color: Color, family: String = SkijaFonts.DEFAULT) = draw {
+    fun text(
+        text: String, x: Number, y: Number, size: Number, color: Color, family: String = SkijaFonts.DEFAULT,
+    ) = draw(text, x, y, size, color, family) {
         TextLayoutCache.drawSolid(it, text, size.toFloat(), family, Float.POSITIVE_INFINITY, 1f, argb(color), activeAntiAlias, x.toFloat(), y.toFloat())
     }
 
     /** [text] with a close dark drop shadow underneath. */
-    fun textShadow(text: String, x: Number, y: Number, size: Number, color: Color, family: String = SkijaFonts.DEFAULT) = draw {
+    fun textShadow(
+        text: String, x: Number, y: Number, size: Number, color: Color, family: String = SkijaFonts.DEFAULT,
+    ) = draw(text, x, y, size, color, family) {
         val fx = x.toFloat(); val fy = y.toFloat(); val fs = size.toFloat()
         TextLayoutCache.drawSolid(it, text, fs, family, Float.POSITIVE_INFINITY, 1f, argb(Color(0, 0, 0, color.alpha)), activeAntiAlias, fx + TEXT_SHADOW_OFFSET, fy + TEXT_SHADOW_OFFSET)
         TextLayoutCache.drawSolid(it, text, fs, family, Float.POSITIVE_INFINITY, 1f, argb(color), activeAntiAlias, fx, fy)
@@ -870,7 +890,7 @@ object Skija {
     fun richText(
         runs: List<RichRun>, x: Number, y: Number, w: Number, size: Number, color: Color,
         family: String = SkijaFonts.DEFAULT, lineHeight: Number = 1f,
-    ) = draw {
+    ) = draw(runs, x, y, w, size, color, family, lineHeight) {
         TextLayoutCache.drawRich(
             it, runs, size.toFloat(), family, w.toFloat(), lineHeight.toFloat(), argb(color), activeAntiAlias,
             x.toFloat(), y.toFloat(),
@@ -905,7 +925,7 @@ object Skija {
     fun textGradient(
         text: String, x: Number, y: Number, size: Number,
         colors: List<Color>, gradient: Gradient, family: String = SkijaFonts.DEFAULT, stops: FloatArray? = null,
-    ) = draw {
+    ) = draw(text, x, y, size, colors, gradient, family, stops) {
         val fx = x.toFloat(); val fy = y.toFloat(); val fs = size.toFloat()
         val shader = linearShader(fx, fy, TextLayoutCache.measureWidth(text, fs, family), fs, gradient, colors, stops)
         textPaint.reset()
@@ -937,7 +957,7 @@ object Skija {
         val lh = lineHeight.toFloat()
         // Layout is color-independent: measure now, reuse the same cached paragraph at draw time.
         val height = TextLayoutCache.measureHeight(text, fs, family, mw, lh)
-        draw {
+        draw(text, x, y, mw, fs, color, family, lh) {
             TextLayoutCache.drawSolid(it, text, fs, family, mw, lh, argb(color), activeAntiAlias, x.toFloat(), y.toFloat())
         }
         return height

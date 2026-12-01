@@ -8,6 +8,7 @@ import io.github.humbleui.skija.TextBlob
 import io.github.humbleui.skija.TextLine
 import io.github.humbleui.skija.Typeface
 import java.util.BitSet
+import kotlin.math.floor
 import io.github.humbleui.skija.Font as SkFont
 
 // Single-line text, shaped once and drawn with hinting off.
@@ -50,8 +51,9 @@ internal object TextLineCache {
         val ascent: Float,
     ) {
         fun draw(canvas: Canvas, x: Float, y: Float, paint: Paint) {
-            if (blob != null) canvas.drawTextBlob(blob, x, y + ascent, paint)
-            else if (line != null) canvas.drawTextLine(line, x, y + ascent, paint)
+            val baseline = snapBaseline(canvas, y + ascent)
+            if (blob != null) canvas.drawTextBlob(blob, x, baseline, paint)
+            else if (line != null) canvas.drawTextLine(line, x, baseline, paint)
         }
 
         fun free() {
@@ -182,6 +184,19 @@ internal object TextLineCache {
         val spaced = if (spacing == 0f || glyphs.isEmpty()) null else TextBlob.makeFromPosH(glyphs, xs, 0f, font)
         val width = line.width + if (spaced == null) 0f else spacing * glyphs.size
         return Entry(line, spaced, glyphs, xs, width, -font.metrics.ascent).also { lines[key] = it }
+    }
+
+    /*
+     * Skia's GPU text cache only reuses a blob moved by whole device pixels in y, so a line at a fractional y was
+     * rebuilt on every draw. Skia already rounds glyph y for x-subpixel text, so the pixels don't change. Not under
+     * rotation or skew, nor in a layer, which may be replayed zoomed.
+     */
+    private fun snapBaseline(canvas: Canvas, y: Float): Float {
+        if (Skija.isRecordingLayer) return y
+        val m = canvas.localToDeviceAsMatrix33.mat
+        if (m[1] != 0f || m[3] != 0f || m[6] != 0f || m[7] != 0f || m[4] == 0f) return y
+        val deviceY = m[4].toDouble() * y + m[5]
+        return ((floor(deviceY + 0.5) - m[5]) / m[4]).toFloat()
     }
 
     private fun font(size: Float, family: String): SkFont? {

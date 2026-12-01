@@ -12,7 +12,9 @@ import net.minecraft.client.renderer.RenderPipelines
 import net.minecraft.client.renderer.state.gui.BlitRenderState
 import net.minecraft.client.renderer.state.gui.GuiRenderState
 import org.blackaddons.blackskija.api.DeferredFree
+import org.blackaddons.blackskija.api.FrameSignature
 import org.blackaddons.blackskija.api.Skija
+import org.blackaddons.blackskija.api.SkijaFonts
 import org.blackaddons.blackskija.api.SkijaProfiler
 import org.blackaddons.blackskija.api.TextLayoutCache
 import org.blackaddons.blackskija.api.draw.SkijaEntity
@@ -23,6 +25,7 @@ import org.blackaddons.blackskija.backend.natives.SkijaNatives
 import org.blackaddons.blackskija.mixin.GuiGraphicsExtractorAccessor
 import org.joml.Matrix3x2f
 import org.slf4j.LoggerFactory
+import kotlin.time.measureTime
 
 object SkijaCompositor {
 
@@ -155,6 +158,11 @@ object SkijaCompositor {
 
     // Called from GuiRendererMixin (Java); must stay public despite being internal use.
     fun composite(guiRenderState: GuiRenderState) {
+        if (!FrameStats.enabled) return compositeFrame(guiRenderState)
+        FrameStats.endFrame(measureTime { compositeFrame(guiRenderState) })
+    }
+
+    private fun compositeFrame(guiRenderState: GuiRenderState) {
         if (!SkijaNatives.ready) {
             // Drop anything HUD hooks queued before the native finished provisioning.
             Skija.discard()
@@ -180,6 +188,12 @@ object SkijaCompositor {
         // running it before saveState poisons the snapshot and MC then renders the item atlas on the
         // wrong state (the GL dark-item bug).
         if (!SkijaOverlay.enabled && !Skija.hasContent()) {
+            return
+        }
+
+        // Before saveState, so an unchanged GL frame skips the snapshot; the overlay's content() must run inside it.
+        if (!SkijaOverlay.enabled && reuseLastFrame(guiRenderState, backend)) {
+            endBatch()
             return
         }
 
@@ -211,10 +225,10 @@ object SkijaCompositor {
             val w = window.width
             val h = window.height
             if (window.isIconified || w <= 0 || h <= 0) return
+            if (SkijaOverlay.enabled && reuseLastFrame(guiRenderState, backend)) return
 
             hudTarget.ensure(backend, w, h)
             if (screenWanted) screenTarget.ensure(backend, w, h)
-            overlayTarget.ensure(backend, w, h)
 
             /*
              * captures the background before any skija rendering is done
@@ -237,6 +251,7 @@ object SkijaCompositor {
             // content() just added. It goes on top, in a stratum of its own; see [addTopmostBlit].
             val overlayFrom = maxOf(hudSplit, screenSplit, 0)
             if (Skija.size() > overlayFrom) {
+                overlayTarget.ensure(backend, w, h)
                 render(backend, overlayTarget, pose, overlayFrom, Int.MAX_VALUE)
                 overlayTarget.view?.let { addTopmostBlit(guiRenderState, backend, it, window.guiScaledWidth, window.guiScaledHeight) }
             }
@@ -244,27 +259,57 @@ object SkijaCompositor {
             if (drawn.isNotEmpty()) {
                 backend.acquire(drawn, WrappedTextureCache.borrowed)
                 backend.submit()
+                FrameSignature.commit()
+                FrameStats.drawn++
             }
         } catch (t: Throwable) {
             LOG.error("BlackSkija compositing failed - disabling overlay", t)
             SkijaOverlay.enabled = false
+            FrameSignature.invalidate()
         } finally {
             backend.release()
             WrappedTextureCache.borrowed.clear()
-            // One batch feeds both buffers, so it is cleared once, after the last range is replayed.
-            Skija.discard()
-            // Both ranges have been flushed and submitted by now, so nothing pending can still point
-            // at a paragraph the replay evicted, or at a vector a caller deleted mid-frame. This is
-            // the only safe moment to free either.
-            TextLayoutCache.releaseEvicted()
-            DeferredFree.release()
-            hudSplit = -1
-            screenSplit = -1
+            endBatch()
             Skija.blurRequested = false
             backend.restoreState()
             SkijaItems.endFrame()
             SkijaEntity.endFrame()
         }
+    }
+
+    private fun endBatch() {
+        // One batch feeds both buffers, so it is cleared once, after the last range is replayed.
+        Skija.discard()
+        // Both ranges have been flushed and submitted by now, so nothing pending can still point
+        // at a paragraph the replay evicted, or at a vector a caller deleted mid-frame. This is
+        // the only safe moment to free either.
+        TextLayoutCache.releaseEvicted()
+        DeferredFree.release()
+        hudSplit = -1
+        screenSplit = -1
+    }
+
+    /*
+     * No barrier is needed on Vulkan: release() left the buffers in GENERAL. The HUD and screen blits were
+     * registered during extraction, so only the overlay's is added. Call at most once a frame: it signs.
+     */
+    private fun reuseLastFrame(guiRenderState: GuiRenderState, backend: SkijaBackend): Boolean {
+        val window = Minecraft.getInstance().window
+        val frameWide = arrayOf<Any?>(
+            window.width, window.height, window.guiScaledWidth, window.guiScaledHeight,
+            hudSplit, screenSplit, screenWanted, SkijaFonts.generation, Skija.antiAlias,
+        )
+        FrameSignature.sign(this, frameWide)
+        if (!FrameSignature.matchesLast()) {
+            if (FrameSignature.volatile) FrameStats.volatile++
+            return false
+        }
+        if (Skija.size() > maxOf(hudSplit, screenSplit, 0)) {
+            val view = overlayTarget.view ?: return false
+            addTopmostBlit(guiRenderState, backend, view, window.guiScaledWidth, window.guiScaledHeight)
+        }
+        FrameStats.reused++
+        return true
     }
 
     /** Replays `batch[from, to)` onto [target]'s surface and flushes it; the frame submits once at the end. */

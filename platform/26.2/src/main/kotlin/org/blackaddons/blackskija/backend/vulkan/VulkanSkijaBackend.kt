@@ -118,7 +118,14 @@ internal object VulkanSkijaBackend : SkijaBackend, GpuProfileBackend {
         return image
     }
 
-    override fun onBeginFrame() = PolydiumPresentThread.drain()
+    // Polydium only presents at frame end, so one drain per composite is enough; onBeginFrame runs per buffer.
+    private var drained = false
+
+    override fun onBeginFrame() {
+        if (drained) return
+        drained = true
+        PolydiumPresentThread.drain()
+    }
 
     override fun acquire(targets: List<GpuTextureView>, sampled: Collection<GpuTextureView>) {
         val barrier = barrier?.takeIf { it.ensureReady() } ?: return
@@ -129,6 +136,7 @@ internal object VulkanSkijaBackend : SkijaBackend, GpuProfileBackend {
     }
 
     override fun release() {
+        drained = false
         if (acquired.isEmpty()) return
         barrier?.submit(null, acquired, release = true)
         acquired.clear()

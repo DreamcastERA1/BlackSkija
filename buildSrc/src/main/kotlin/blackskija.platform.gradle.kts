@@ -224,6 +224,9 @@ configure<LoomGradleExtensionAPI> {
             programArguments.addAll("--graphicsBackend", "opengl")
             systemProperties.put("blackskija.demo", "true")
         }
+        // -Dblackskija.* on the Gradle command line only reaches Gradle's JVM; hand it to the client too.
+        val forwarded = providers.systemPropertiesPrefixedBy("blackskija.").get()
+        configureEach { systemProperties.putAll(forwarded) }
     }
 }
 

@@ -165,6 +165,29 @@ order turns that into a write->read dependency with no CPU stall, so the overlay
 frame** (0 latency). The GPU backend is detected at runtime; on a GPU API it can't adapt the
 overlay simply stays disabled.
 
+A frame that queues exactly what the last drawn frame did - same calls, same arguments, same
+images, shapes and layers - is not drawn again: the buffers still hold it, so BlackSkija only
+registers the blits, with no replay, flush, submit or barrier (and on OpenGL no state snapshot).
+Items, entities, `blurRect`, videos and images wrapped around Minecraft textures can change without
+a call changing, so a frame holding any of them is always drawn. The same goes for anything you
+mutate in place between frames, such as a `Path` you `reset()`: draw a new object instead.
+
+To check that reuse works, start the client with the JVM flag `-Dblackskija.frameStats=true` (this
+repo's own run tasks forward any `-Dblackskija.*` given to Gradle). Every five seconds the log shows:
+
+```
+BlackSkija frames: 640 drawn (12 always redrawn: ...), 5100 reused, 30 without Skija work; composite CPU 18 us/frame
+```
+
+- **drawn**: frames replayed, flushed and submitted.
+- **always redrawn**: drawn frames that held items, entities, Minecraft textures, video or blur, so they
+  could never be reused. A high share means one of those is on screen.
+- **reused**: frames blitted again with no GPU work.
+- **without Skija work**: frames with nothing queued.
+- **composite CPU**: the compositor's own time per frame, not counting the time spent queueing draws.
+
+It is off by default and costs one boolean check per frame.
+
 The Skija native (~11 MB) isn't in the jar — it's downloaded once at startup from Maven Central
 into a version-keyed cache, verified against an SHA-256 manifest baked at build time, and loaded
 via the `skija.library.path` system property. Offline with a warm cache works; offline with an

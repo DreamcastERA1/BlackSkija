@@ -2,6 +2,7 @@ package org.blackaddons.blackskija.backend.common
 
 import org.blackaddons.blackskija.compat.GpuTextureView
 import io.github.humbleui.skija.Image
+import org.blackaddons.blackskija.api.FrameSignature
 
 // Reuses the Skija Image wrapping a MC GPU texture instead of re-wrapping every frame. borrowTextureFrom
 // doesn't snapshot: the Image samples live, so a cached wrapper shows new pixels with no latency. Keyed
@@ -32,6 +33,8 @@ internal object WrappedTextureCache {
     // Image borrowing [view], from cache or freshly wrapped. Owned by the cache; never close it.
     fun get(view: GpuTextureView, premultiplied: Boolean): Image? {
         borrowed += view
+        // Minecraft redraws what it owns without a Skija call changing, so this frame can't be reused.
+        FrameSignature.markVolatile()
         val key = Key(view, premultiplied)
         cache[key]?.let { cached ->
             if (!view.isClosed) return cached
