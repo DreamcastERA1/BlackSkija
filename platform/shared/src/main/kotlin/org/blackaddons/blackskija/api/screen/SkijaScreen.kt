@@ -1,15 +1,15 @@
 package org.blackaddons.blackskija.api.screen
 
-import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
 import org.blackaddons.blackskija.api.Skija
+import org.blackaddons.blackskija.backend.common.SkijaCompositor
 
 /**
  * Base class for a Skija-drawn Minecraft [Screen]. Subclasses implement [draw] with the [Skija] API
- * (gui-scaled coords, a frame is already open); MC handles the screen lifecycle, ESC-to-close and
- * input, while the compositor renders [draw] as an overlay blit.
+ * (gui-scaled coords unless [respectGuiScale] is false, a frame is already open); MC handles the
+ * screen lifecycle, ESC-to-close and input, while the compositor renders [draw] as an overlay blit.
  *
  * While open, the screen routes [SkijaOverlay.content] to its own [draw] and forces compositing on;
  * on close it restores whatever was active before, so it coexists with a background overlay. The
@@ -44,24 +44,7 @@ abstract class SkijaScreen(title: Component) : Screen(title) {
             prevContent = SkijaOverlay.content
             saved = true
         }
-
-        SkijaOverlay.content = {
-            if (respectsGuiScale) {
-                draw()
-            } else {
-                val window = Minecraft.getInstance().window
-                val scale = window.width.toFloat() / window.guiScaledWidth.coerceAtLeast(1)
-
-                try {
-                    Skija.push()
-                    Skija.scale(1f / scale)
-                    draw()
-                } finally {
-                    Skija.pop()
-                }
-            }
-        }
-
+        SkijaOverlay.content = if (respectGuiScale) ::draw else ::drawInPixels
         SkijaOverlay.enabled = true
     }
 
@@ -71,12 +54,26 @@ abstract class SkijaScreen(title: Component) : Screen(title) {
         saved = false
     }
 
-    /** Draw the screen UI in gui-scaled coordinates via [Skija]. A frame is open. */
+    /** Draw the screen UI via [Skija], in gui-scaled coordinates or framebuffer pixels per [respectGuiScale]. A frame is open. */
     abstract fun draw()
+
+    private fun drawInPixels() {
+        Skija.push()
+        Skija.scale(1 / SkijaCompositor.guiScale)
+        draw()
+        Skija.pop()
+    }
 
     /** Which vanilla backdrop to draw behind the overlay. Override to change; defaults to [Backdrop.BLUR]. */
     protected open val backdrop: Backdrop get() = Backdrop.BLUR
-    protected open val respectsGuiScale: Boolean get() = true
+
+    /**
+     * False draws [draw] in framebuffer pixels instead of gui units, so it ignores the user's GUI scale. Mouse
+     * events, [width] and [height] stay gui-scaled: multiply them by `window.width.toFloat() / window.guiScaledWidth`,
+     * not `window.guiScale` (rounded) or `mouseHandler.xpos()` (window coordinates, not framebuffer pixels on HiDPI).
+     * Read on [init], which also runs on resize.
+     */
+    protected open val respectGuiScale: Boolean get() = true
 
     /**
      * Top/bottom ARGB of the inline dim gradient over [backdrop] (except [Backdrop.VANILLA], which

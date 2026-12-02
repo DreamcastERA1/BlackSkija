@@ -7,6 +7,8 @@ import net.minecraft.resources.Identifier
 import org.blackaddons.blackskija.api.DeferredFree
 import org.blackaddons.blackskija.api.RenderThread
 import org.blackaddons.blackskija.api.Skija
+import org.blackaddons.blackskija.api.SkijaLayer
+import org.blackaddons.blackskija.backend.common.SkijaCompositor
 import org.blackaddons.blackskija.backend.natives.SkijaNatives
 import org.blackaddons.blackskija.backend.video.VideoDecoder
 import org.blackaddons.blackskija.backend.video.VideoFrame
@@ -30,7 +32,8 @@ import kotlin.time.TimeSource
  * says why in [error]. Plays and loops by default, and its clock only runs while it is drawn, so a video that goes
  * off screen resumes where it was.
  *
- * Render-thread only. Holds a thread and native memory until [close]; an unclosed one is cleaned up once collected.
+ * Render-thread only, and never inside a [SkijaLayer]. Holds a thread and native memory until [close]; an unclosed
+ * one is cleaned up once collected.
  */
 class SkijaVideo private constructor(private val source: VideoSource, private val hardware: Boolean) : AutoCloseable {
 
@@ -147,21 +150,21 @@ class SkijaVideo private constructor(private val source: VideoSource, private va
 
     /** Draws the frame due now, stretched to the box, and has the decoder scale frames down to that size. */
     fun draw(x: Number, y: Number, w: Number, h: Number, radius: Number = 0) {
-        val window = Minecraft.getInstance().window
-        // shortcut: assumes no Skija.scale around the call, read the canvas matrix if callers draw videos scaled.
-        val pixelsPerUnit = window.width.toDouble() / window.guiScaledWidth.coerceAtLeast(1)
-        state.targetWidth = ceil(w.toDouble() * pixelsPerUnit).toInt()
-        state.targetHeight = ceil(h.toDouble() * pixelsPerUnit).toInt()
+        check(!Skija.isCapturing) { "BlackSkija: a video cannot be drawn into a SkijaLayer - the layer would hold one frame" }
+        if (state.targetWidth == 0) {
+            val guiScale = SkijaCompositor.guiScale
+            state.targetWidth = ceil(w.toFloat() * guiScale).toInt()
+            state.targetHeight = ceil(h.toFloat() * guiScale).toInt()
+        }
         update()
         if (planes.isEmpty()) return
-        Skija.videoFrame(planes, colorMatrix, x, y, w, h, radius)
+        Skija.videoFrame(planes, colorMatrix, x, y, w, h, radius, state)
     }
 
     private fun tick() {
         val now = TimeSource.Monotonic.markNow()
         val dt = lastTick?.let { now - it }
         lastTick = now
-        // A longer gap means nobody drew the video, which doesn't count as playing.
         if (isPlaying && !waiting && dt != null && dt <= MAX_TICK) clock += dt
     }
 

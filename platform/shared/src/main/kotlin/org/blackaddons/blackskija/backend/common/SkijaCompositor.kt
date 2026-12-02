@@ -33,6 +33,10 @@ object SkijaCompositor {
 
     private const val UI_TEXTURE_USAGE = 0xf
 
+    // Framebuffer pixels per gui unit. Not window.guiScale: guiScaledWidth rounds up, so this is the exact fit.
+    internal val guiScale: Float
+        get() = Minecraft.getInstance().window.let { it.width.toFloat() / it.guiScaledWidth.coerceAtLeast(1) }
+
     /**
      * One UI buffer: we draw into it and blit it in the same frame (0 latency). Ordering between our
      * write and MC's blit comes from SkijaBackend.release, so no double buffer is needed.
@@ -237,7 +241,6 @@ object SkijaCompositor {
              */
             if (Skija.blurRequested) BlurSource.capture(backend)
 
-            val guiScale = w.toFloat() / window.guiScaledWidth.coerceAtLeast(1)
             val pose = Matrix3x2f().scale(guiScale)
 
             // markHudLayer already registered this buffer's blit, down at the HUD's depth; all that
