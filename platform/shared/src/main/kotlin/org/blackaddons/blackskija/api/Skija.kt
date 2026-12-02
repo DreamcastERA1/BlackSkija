@@ -17,6 +17,7 @@ import org.blackaddons.blackskija.api.Skija.textWidth
 import org.blackaddons.blackskija.api.Skija.wrappedTextBounds
 import org.blackaddons.blackskija.api.draw.SkijaSvg
 import org.blackaddons.blackskija.backend.common.BlurSource
+import org.blackaddons.blackskija.backend.video.VideoState
 import org.blackaddons.blackskija.backend.video.VideoYuv
 import org.joml.Matrix3x2fc
 import org.slf4j.LoggerFactory
@@ -25,6 +26,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.acos
+import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
@@ -703,11 +705,14 @@ object Skija {
     }
 
     // The Y, Cb and Cr planes must stay open until the frame is flushed.
-    internal fun videoFrame(planes: List<Image>, colorMatrix: ColorMatrix, x: Number, y: Number, w: Number, h: Number, radius: Number) {
+    internal fun videoFrame(planes: List<Image>, colorMatrix: ColorMatrix, x: Number, y: Number, w: Number, h: Number, radius: Number, state: VideoState) {
         val rect = RRect.makeXYWH(x.toFloat(), y.toFloat(), w.toFloat(), h.toFloat(), radius.toFloat())
         // The decoder fills the planes on its own schedule, so a video never matches the last frame.
         FrameSignature.markVolatile()
         draw {
+            val (sx, sy) = deviceScales(it)
+            state.targetWidth = ceil(rect.width * sx).toInt()
+            state.targetHeight = ceil(rect.height * sy).toInt()
             val (luma, cb, cr) = planes.mapIndexed { channel, plane ->
                 val toRect = Matrix33.makeTranslate(rect.left, rect.top)
                     .makeConcat(Matrix33.makeScale(rect.width / plane.width, rect.height / plane.height))

@@ -22,6 +22,8 @@ import io.github.humbleui.types.Rect
  *   textures for a single frame, and a picture replayed later would read freed memory. The same holds
  *   for an image wrapped around a Minecraft texture (`SkijaTextures.wrap`, `SkijaImages.drawMc`);
  *   images BlackSkija decoded itself are fine.
+ * - A [org.blackaddons.blackskija.api.draw.SkijaVideo] throws too: the layer would hold one frame, decoded at the
+ *   wrong size.
  *
  * Render-thread only. [clear] it when done; it owns a native picture.
  */
