@@ -1,5 +1,6 @@
 package org.blackaddons.blackskija.api.screen
 
+import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
@@ -43,7 +44,24 @@ abstract class SkijaScreen(title: Component) : Screen(title) {
             prevContent = SkijaOverlay.content
             saved = true
         }
-        SkijaOverlay.content = ::draw
+
+        SkijaOverlay.content = {
+            if (respectsGuiScale) {
+                draw()
+            } else {
+                val window = Minecraft.getInstance().window
+                val scale = window.width.toFloat() / window.guiScaledWidth.coerceAtLeast(1)
+
+                try {
+                    Skija.push()
+                    Skija.scale(1f / scale)
+                    draw()
+                } finally {
+                    Skija.pop()
+                }
+            }
+        }
+
         SkijaOverlay.enabled = true
     }
 
@@ -58,6 +76,7 @@ abstract class SkijaScreen(title: Component) : Screen(title) {
 
     /** Which vanilla backdrop to draw behind the overlay. Override to change; defaults to [Backdrop.BLUR]. */
     protected open val backdrop: Backdrop get() = Backdrop.BLUR
+    protected open val respectsGuiScale: Boolean get() = true
 
     /**
      * Top/bottom ARGB of the inline dim gradient over [backdrop] (except [Backdrop.VANILLA], which
