@@ -33,9 +33,9 @@ object SkijaCompositor {
 
     private const val UI_TEXTURE_USAGE = 0xf
 
-    // Framebuffer pixels per gui unit. Not window.guiScale: guiScaledWidth rounds up, so this is the exact fit.
+    // Framebuffer pixels per gui unit, as vanilla's gui projection (width / guiScale) has it.
     internal val guiScale: Float
-        get() = Minecraft.getInstance().window.let { it.width.toFloat() / it.guiScaledWidth.coerceAtLeast(1) }
+        get() = Minecraft.getInstance().window.guiScale.coerceAtLeast(1).toFloat()
 
     /**
      * One UI buffer: we draw into it and blit it in the same frame (0 latency). Ordering between our
@@ -378,11 +378,15 @@ object SkijaCompositor {
         guiScaledWidth: Int, guiScaledHeight: Int,
     ) {
         val sampler = RenderSystem.getSamplerCache().getRepeat(FilterMode.NEAREST)
+        // guiScaled* round up, so the quad overhangs the framebuffer; reach past 1 instead of stretching a texel row.
+        val window = Minecraft.getInstance().window
+        val uSpan = guiScaledWidth * guiScale / window.width.coerceAtLeast(1)
+        val vSpan = guiScaledHeight * guiScale / window.height.coerceAtLeast(1)
         // BlitRenderState float order is u0, u1, v0, v1. Flip per backend (GL FBO is bottom-left).
         val u0 = if (backend.flipBlitU) 1f else 0f
-        val u1 = if (backend.flipBlitU) 0f else 1f
+        val u1 = if (backend.flipBlitU) 1f - uSpan else uSpan
         val v0 = if (backend.flipBlitV) 1f else 0f
-        val v1 = if (backend.flipBlitV) 0f else 1f
+        val v1 = if (backend.flipBlitV) 1f - vSpan else vSpan
         guiRenderState.addBlitToCurrentLayer(
             BlitRenderState(
                 RenderPipelines.GUI_TEXTURED_PREMULTIPLIED_ALPHA,
