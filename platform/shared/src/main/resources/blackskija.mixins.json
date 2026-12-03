@@ -10,7 +10,8 @@
     "GuiItemAtlasAccessor",
     "GuiItemAtlasMixin",
     "GuiItemCaptureMixin",
-    "GuiRendererMixin"
+    "GuiRendererMixin",
+    "MinecraftMixin"
   ],
   "injectors": {
     "defaultRequire": 1

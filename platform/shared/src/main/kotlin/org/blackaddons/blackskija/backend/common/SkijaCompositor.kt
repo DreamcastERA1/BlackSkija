@@ -411,8 +411,8 @@ object SkijaCompositor {
         }
     }
 
-    // Releases all GPU resources (buffers first, then the Skija context). Wired to client shutdown.
-    internal fun shutdown() {
+    // Releases all GPU resources (buffers first, then the Skija context). Called from Minecraft.close.
+    fun shutdown() {
         try {
             WrappedTextureCache.clear() // close borrowed images before the context that owns them
             hudTarget.close()

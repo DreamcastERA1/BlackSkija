@@ -5,7 +5,6 @@ import com.mojang.brigadier.arguments.StringArgumentType
 import net.fabricmc.api.ClientModInitializer
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry
@@ -21,7 +20,6 @@ import org.blackaddons.blackskija.api.SkijaTextures
 import org.blackaddons.blackskija.api.draw.SkijaVideo
 import org.blackaddons.blackskija.api.screen.SkijaOverlay
 import org.blackaddons.blackskija.backend.common.SkijaBackendBridge
-import org.blackaddons.blackskija.backend.common.SkijaCompositor
 import org.blackaddons.blackskija.backend.common.WrappedTextureCache
 import org.blackaddons.blackskija.backend.natives.SkijaNatives
 import org.blackaddons.blackskija.demo.SkijaDemo
@@ -40,8 +38,6 @@ class BlackskijaClient : ClientModInitializer {
 
         // Registers the backend's texture-wrapping bridge into the api seam.
         SkijaTextures.backend = SkijaBackendBridge
-
-        ClientLifecycleEvents.CLIENT_STOPPING.register { SkijaCompositor.shutdown() }
 
         // A resource-pack change or F3+T reload re-uploads MC textures, so drop the wrappers borrowing
         // the old ones (they also self-heal via isClosed; this frees them promptly).
