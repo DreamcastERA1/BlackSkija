@@ -174,6 +174,7 @@ internal object VulkanSkijaBackend : SkijaBackend, GpuProfileBackend {
         barrier?.dispose()
         barrier = null
         acquired.clear()
+        cached?.abandon()
         cached?.close()
         cached = null
     }
