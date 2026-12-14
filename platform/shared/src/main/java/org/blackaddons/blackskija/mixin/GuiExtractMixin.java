@@ -29,7 +29,6 @@ public class GuiExtractMixin {
             method = "extractRenderState",
             at = @At(
                     value = "INVOKE",
-                    // No descriptor: 26.4 dropped the DeltaTracker parameter.
                     target = "Lnet/minecraft/client/gui/Hud;extractRenderState",
                     shift = At.Shift.AFTER
             )

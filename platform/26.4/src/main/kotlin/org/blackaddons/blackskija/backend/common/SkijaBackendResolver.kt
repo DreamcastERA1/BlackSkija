@@ -7,7 +7,7 @@ import com.mojang.renderpearl.frontend.FrontendGpuDevice
 import org.blackaddons.blackskija.backend.gl.GlSkijaBackend
 import org.blackaddons.blackskija.backend.vulkan.VulkanSkijaBackend
 
-// 26.3 ships both GPU backends, so both branches are live.
+// 26.4 ships both GPU backends, so both branches are live.
 internal object SkijaBackendResolver {
     fun resolve(device: GpuDevice): SkijaBackend? = when ((device as? FrontendGpuDevice)?.backend) {
         is VulkanDevice -> VulkanSkijaBackend
