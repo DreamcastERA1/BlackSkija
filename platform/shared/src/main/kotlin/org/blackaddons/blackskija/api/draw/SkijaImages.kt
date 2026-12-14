@@ -3,7 +3,6 @@ package org.blackaddons.blackskija.api.draw
 import io.github.humbleui.skija.Codec
 import io.github.humbleui.skija.Data
 import io.github.humbleui.skija.Image
-import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.texture.TextureAtlas
 import net.minecraft.resources.Identifier
 import org.blackaddons.blackskija.api.DeferredFree
@@ -14,6 +13,9 @@ import org.blackaddons.blackskija.api.draw.SkijaImages.drawMc
 import org.blackaddons.blackskija.api.draw.SkijaImages.drawMcSprite
 import org.blackaddons.blackskija.api.draw.SkijaImages.fromEncoded
 import org.blackaddons.blackskija.api.draw.SkijaImages.resource
+import org.blackaddons.blackskija.compat.atlasView
+import org.blackaddons.blackskija.compat.mcAtlas
+import org.blackaddons.blackskija.compat.mcTextureView
 import java.awt.Color
 import java.lang.ref.WeakReference
 
@@ -131,7 +133,7 @@ object SkijaImages {
         radius: Number = 0, tint: Color? = null,
     ) {
         // getTextureView() throws (not null) until the texture is uploaded; treat that as a no-op.
-        val view = runCatching { Minecraft.getInstance().textureManager.getTexture(id).textureView }.getOrNull() ?: return
+        val view = runCatching { mcTextureView(id) }.getOrNull() ?: return
         val image = SkijaTextures.wrap(view, premultiplied = false) ?: return
         Skija.image(image, x, y, w, h, radius, tint)
     }
@@ -145,10 +147,10 @@ object SkijaImages {
         atlasId: Identifier, spriteId: Identifier,
         x: Number, y: Number, w: Number, h: Number, radius: Number = 0, tint: Color? = null,
     ) {
-        val atlas = Minecraft.getInstance().textureManager.getTexture(atlasId) as? TextureAtlas ?: return
+        val atlas = mcAtlas(atlasId) ?: return
         val sprite = atlas.getSprite(spriteId)
         // textureView throws until the atlas is stitched/uploaded; no-op until then.
-        val view = runCatching { atlas.textureView }.getOrNull() ?: return
+        val view = runCatching { atlasView(atlas) }.getOrNull() ?: return
         val image = SkijaTextures.wrap(view, premultiplied = false) ?: return
         val tw = image.width.toFloat()
         val th = image.height.toFloat()

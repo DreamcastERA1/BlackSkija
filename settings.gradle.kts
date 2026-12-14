@@ -11,5 +11,6 @@ rootProject.name = "blackskija"
 
 // One build, one tree. The leaf is the Minecraft version a platform builds against; each shares the
 // `platform/shared` source set, compiled anew against its own mappings.
+include("platform:26.4")
 include("platform:26.3")
 include("platform:26.2")

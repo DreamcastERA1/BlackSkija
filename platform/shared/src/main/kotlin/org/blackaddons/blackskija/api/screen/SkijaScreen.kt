@@ -1,10 +1,10 @@
 package org.blackaddons.blackskija.api.screen
 
 import net.minecraft.client.gui.GuiGraphicsExtractor
-import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
 import org.blackaddons.blackskija.api.Skija
 import org.blackaddons.blackskija.backend.common.SkijaCompositor
+import org.blackaddons.blackskija.compat.CompatScreen
 
 /**
  * Base class for a Skija-drawn Minecraft [Screen]. Subclasses implement [draw] with the [Skija] API
@@ -21,7 +21,7 @@ import org.blackaddons.blackskija.backend.common.SkijaCompositor
  * in MC's own render pass (0 latency, unlike our compositor), masking that flash. Default is
  * vanilla's exact in-game dim, so it reads as native.
  */
-abstract class SkijaScreen(title: Component) : Screen(title) {
+abstract class SkijaScreen(title: Component) : CompatScreen(title) {
 
     enum class Backdrop {
         /** Fully transparent; draw your own backdrop in [draw]. */
@@ -84,12 +84,12 @@ abstract class SkijaScreen(title: Component) : Screen(title) {
     protected open val backdropDimTop: Int get() = 0xC0101010.toInt()
     protected open val backdropDimBottom: Int get() = 0xD0101010.toInt()
 
-    final override fun extractBackground(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
+    final override fun extractBackdrop(graphics: GuiGraphicsExtractor) {
         when (backdrop) {
             Backdrop.NONE -> {}
             Backdrop.BLUR -> extractBlurredBackground(graphics)
             // Vanilla already draws its own dim; don't double it.
-            Backdrop.VANILLA -> { super.extractBackground(graphics, mouseX, mouseY, partialTick); return }
+            Backdrop.VANILLA -> { extractVanillaBackground(graphics); return }
         }
         val top = backdropDimTop
         val bottom = backdropDimBottom

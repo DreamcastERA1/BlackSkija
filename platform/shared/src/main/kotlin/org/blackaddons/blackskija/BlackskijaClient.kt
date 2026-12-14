@@ -7,7 +7,6 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallba
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
-import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry
 import net.fabricmc.fabric.api.resource.v1.ResourceLoader
 import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.client.KeyMapping
@@ -22,6 +21,7 @@ import org.blackaddons.blackskija.api.screen.SkijaOverlay
 import org.blackaddons.blackskija.backend.common.SkijaBackendBridge
 import org.blackaddons.blackskija.backend.common.WrappedTextureCache
 import org.blackaddons.blackskija.backend.natives.SkijaNatives
+import org.blackaddons.blackskija.compat.addHudLast
 import org.blackaddons.blackskija.demo.SkijaDemo
 import org.blackaddons.blackskija.demo.SkijaDemoScreen
 import org.blackaddons.blackskija.demo.SkijaHud
@@ -95,9 +95,7 @@ class BlackskijaClient : ClientModInitializer {
 
         // Always-on test HUD over gameplay: animated gradients + numbers to eyeball the recolor path
         // and watch for black-frame races.
-        HudElementRegistry.addLast(
-            Identifier.fromNamespaceAndPath("blackskija", "test_hud"),
-        ) { _, _ -> SkijaHud.draw() }
+        addHudLast(Identifier.fromNamespaceAndPath("blackskija", "test_hud")) { SkijaHud.draw() }
 
         val toggleKey = KeyMappingHelper.registerKeyMapping(
             KeyMapping("key.blackskija.toggle", InputConstants.KEY_F8, KeyMapping.Category.DEBUG),

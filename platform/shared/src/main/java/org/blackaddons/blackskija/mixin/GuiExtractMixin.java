@@ -29,7 +29,7 @@ public class GuiExtractMixin {
             method = "extractRenderState",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/client/gui/Hud;extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/DeltaTracker;)V",
+                    target = "Lnet/minecraft/client/gui/Hud;extractRenderState",
                     shift = At.Shift.AFTER
             )
     )
