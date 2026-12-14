@@ -31,7 +31,7 @@ so you get anti-aliased shapes, gradients, blur, drop shadows, and rich text wit
 - **Minecraft textures, resource-pack aware** — draw live MC textures, atlas sprites, and
   rendered `ItemStack`s by *borrowing* their GPU handle (no CPU copy). Reflects the active
   resource pack and item NBT/components.
-- **Vulkan *and* OpenGL** — on `26.3` and `26.2`, composites over `blaze3d` on either backend, with a
+- **Vulkan *and* OpenGL** — on `26.4`, `26.3` and `26.2`, composites over `blaze3d` on either backend, with a
   0-latency path on Vulkan.
   Gracefully disables on a GPU API it can't adapt. Most Skija/NanoVG UI mods are GL-only.
 - **Immediate-mode** — call from any render-thread hook, no begin/end; an idle frame costs nothing.
@@ -44,16 +44,16 @@ so you get anti-aliased shapes, gradients, blur, drop shadows, and rich text wit
 
 ## Requirements
 
-BlackSkija builds for two Minecraft versions from one source tree — a shared core plus a thin
+BlackSkija builds for three Minecraft versions from one source tree — a shared core plus a thin
 per-version layer. Pick the artifact matching your target.
 
-|                        | `26.3`                    | `26.2`                    |
-|------------------------|---------------------------|---------------------------|
-| GPU backends           | Vulkan + OpenGL           | Vulkan + OpenGL           |
-| Fabric API             | `0.166.2+26.3`            | `0.161.0+26.2`            |
-| Fabric Loader          | `>= 0.20.1`               | `>= 0.20.1`               |
-| Fabric Language Kotlin | `>= 1.14.2+kotlin.2.4.21` | `>= 1.14.2+kotlin.2.4.21` |
-| Java                   | 25                        | 25                        |
+|                        | `26.4`                    | `26.3`                    | `26.2`                    |
+|------------------------|---------------------------|---------------------------|---------------------------|
+| GPU backends           | Vulkan + OpenGL           | Vulkan + OpenGL           | Vulkan + OpenGL           |
+| Fabric API             | `0.169.4+26.4`            | `0.166.2+26.3`            | `0.161.0+26.2`            |
+| Fabric Loader          | `>= 0.20.1`               | `>= 0.20.1`               | `>= 0.20.1`               |
+| Fabric Language Kotlin | `>= 1.14.2+kotlin.2.4.21` | `>= 1.14.2+kotlin.2.4.21` | `>= 1.14.2+kotlin.2.4.21` |
+| Java                   | 25                        | 25                        | 25                        |
 
 The Skija native library is **not** bundled in the jar — it is downloaded at runtime and
 verified against an SHA-256 manifest generated at build time, so only the small `skija-shared`
@@ -72,8 +72,10 @@ repositories {
 }
 
 dependencies {
-    // 26.3 (Vulkan + OpenGL)
-    implementation("com.github.DreamcastERA1.BlackSkija:blackskija-26.3:{version}")
+    // 26.4 (Vulkan + OpenGL)
+    implementation("com.github.DreamcastERA1.BlackSkija:blackskija-26.4:{version}")
+    // …or 26.3 (Vulkan + OpenGL)
+    // implementation("com.github.DreamcastERA1.BlackSkija:blackskija-26.3:{version}")
     // …or 26.2 (Vulkan + OpenGL)
     // implementation("com.github.DreamcastERA1.BlackSkija:blackskija-26.2:{version}")
 }
@@ -262,16 +264,18 @@ are unchanged.
 
 ## Building
 
-One Gradle build, one module per Minecraft version (`:platform:26.3`, `:platform:26.2`), all
+One Gradle build, one module per Minecraft version (`:platform:26.4`, `:platform:26.3`, `:platform:26.2`), all
 sharing `platform/shared`. 26.x ships deobfuscated, so the plain `jar` is the final artifact — no
 remap step.
 
 ```bash
 ./gradlew build                     # every platform → platform/<mc>/build/libs/
-./gradlew :platform:26.3:build      # just one platform
+./gradlew :platform:26.4:build      # just one platform
 ./gradlew publishToMavenLocal       # what JitPack runs
 
 # dev clients (each launches the built-in showcase)
+./gradlew :platform:26.4:runClientVulkan
+./gradlew :platform:26.4:runClientOpenGl
 ./gradlew :platform:26.3:runClientVulkan
 ./gradlew :platform:26.3:runClientOpenGl
 ./gradlew :platform:26.2:runClientVulkan

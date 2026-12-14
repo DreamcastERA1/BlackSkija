@@ -2,13 +2,13 @@ package org.blackaddons.blackskija.backend.common
 
 import com.mojang.blaze3d.systems.RenderSystem
 import org.blackaddons.blackskija.compat.FilterMode
+import org.blackaddons.blackskija.compat.GUI_TEXTURED_PREMULTIPLIED_ALPHA
 import org.blackaddons.blackskija.compat.GpuTexture
 import org.blackaddons.blackskija.compat.GpuTextureView
 import io.github.humbleui.skija.Surface
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.render.TextureSetup
-import net.minecraft.client.renderer.RenderPipelines
 import net.minecraft.client.renderer.state.gui.BlitRenderState
 import net.minecraft.client.renderer.state.gui.GuiRenderState
 import org.blackaddons.blackskija.api.DeferredFree
@@ -389,7 +389,7 @@ object SkijaCompositor {
         val v1 = if (backend.flipBlitV) 1f - vSpan else vSpan
         guiRenderState.addBlitToCurrentLayer(
             BlitRenderState(
-                RenderPipelines.GUI_TEXTURED_PREMULTIPLIED_ALPHA,
+                GUI_TEXTURED_PREMULTIPLIED_ALPHA,
                 TextureSetup.singleTexture(blitView, sampler),
                 Matrix3x2f(),
                 0, 0, guiScaledWidth, guiScaledHeight,
